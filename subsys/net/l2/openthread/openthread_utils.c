@@ -250,14 +250,28 @@ void add_ipv6_maddr_to_ot(struct openthread_context *context,
 	openthread_mutex_unlock();
 
 	if (error == OT_ERROR_ALREADY) {
-		return;
-	}
-
-	if (error != OT_ERROR_NONE) {
+		/* OT already subscribed — still ensure Zephyr marks it joined so
+		 * the IPv6 stack (ipv6.c) does not drop incoming multicast pkts. */
+	} else if (error != OT_ERROR_NONE) {
 		NET_ERR("Failed to add IPv6 multicast address %s [%d]",
 			net_sprint_ipv6_addr(addr6), error);
+		return;
 	} else {
 		NET_DBG("Added %s", net_sprint_ipv6_addr(addr6));
+	}
+
+	/* The OT net interface uses NET_IF_IPV6_NO_MLD, so net_ipv6_mld_join()
+	 * skips the net_if_ipv6_maddr_join() call.  The Zephyr IPv6 receive
+	 * path (ipv6.c) drops any packet whose destination multicast address
+	 * is not marked joined.  Mark it joined here so multicast reception
+	 * (e.g. mDNS ff02::fb) works on Thread interfaces. */
+	struct net_if *iface = context->iface;
+	struct net_if_mcast_addr *maddr =
+		net_if_ipv6_maddr_lookup((const struct net_in6_addr *)addr6, &iface);
+	if (maddr && !net_if_ipv6_maddr_is_joined(maddr)) {
+		net_if_ipv6_maddr_join(iface, maddr);
+		NET_DBG("Marked %s as joined on iface %d",
+			net_sprint_ipv6_addr(addr6), net_if_get_by_iface(iface));
 	}
 }
 
