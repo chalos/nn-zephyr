@@ -122,6 +122,17 @@ static void ot_l2_state_changed_handler(uint32_t flags, void *context)
 		NET_DBG("Ipv6 address added");
 	}
 
+	/* Also resync on any netdata / routing / partition change — SLAAC
+	 * addresses (OMR) are added without firing IP6_ADDRESS_ADDED
+	 * reliably on this OT version; without this the OMR lives in
+	 * otIp6GetUnicastAddresses() but not in Zephyr's net_if, so
+	 * net_ipv6_input drops inbound UDP to the OMR at the "no such
+	 * address" check. */
+	if (flags & (OT_CHANGED_THREAD_NETDATA | OT_CHANGED_THREAD_ROLE |
+		     OT_CHANGED_THREAD_PARTITION_ID)) {
+		add_ipv6_addr_to_zephyr(ot_context);
+	}
+
 	if (flags & OT_CHANGED_IP6_MULTICAST_UNSUBSCRIBED) {
 		rm_ipv6_maddr_from_zephyr(ot_context);
 		NET_DBG("Ipv6 multicast address removed");
@@ -154,12 +165,28 @@ static void ot_receive_handler(otMessage *message, void *context)
 
 	uint16_t offset = 0U;
 	uint16_t read_len;
+	uint16_t msg_len = otMessageGetLength(message);
 	struct net_pkt *pkt;
 	struct net_buf *pkt_buf;
+
+	/* [diag] hook — print every inbound packet from OT.  Dst port is
+	 * at offset 40+2 (IPv6 header 40 + UDP src port 2). */
+	uint8_t hdr[48];
+	uint16_t sniff = otMessageRead(message, 0, hdr, sizeof(hdr));
+	if (sniff >= 44 && hdr[6] == 17 /* next_hdr = UDP */) {
+		uint16_t sport = ((uint16_t)hdr[40] << 8) | hdr[41];
+		uint16_t dport = ((uint16_t)hdr[42] << 8) | hdr[43];
+		printk("otRX: udp %u->%u len=%u\n", sport, dport, msg_len);
+	} else if (sniff >= 40) {
+		printk("otRX: nh=%u len=%u\n", hdr[6], msg_len);
+	} else {
+		printk("otRX: short %u\n", msg_len);
+	}
 
 	pkt = net_pkt_rx_alloc_with_buffer(ot_context->iface, otMessageGetLength(message),
 					   NET_AF_UNSPEC, 0, K_NO_WAIT);
 	if (!pkt) {
+		printk("otRX: net_pkt alloc FAILED (len=%u)\n", msg_len);
 		NET_ERR("Failed to reserve net pkt");
 		goto out;
 	}
@@ -206,7 +233,9 @@ static void ot_receive_handler(otMessage *message, void *context)
 			goto out;
 		}
 
-		if (net_recv_data(ot_context->iface, pkt) < 0) {
+		int rvd = net_recv_data(ot_context->iface, pkt);
+		if (rvd < 0) {
+			printk("otRX: net_recv_data err=%d\n", rvd);
 			NET_ERR("net_recv_data failed");
 			pkt_list_remove_first(ot_context);
 			goto out;
@@ -214,6 +243,7 @@ static void ot_receive_handler(otMessage *message, void *context)
 
 		pkt = NULL;
 	} else {
+		printk("otRX: pkt_list FULL, dropping\n");
 		NET_INFO("Packet list is full");
 	}
 out:

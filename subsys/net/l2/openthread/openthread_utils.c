@@ -110,6 +110,17 @@ void add_ipv6_addr_to_zephyr(struct openthread_context *context)
 	for (address = otIp6GetUnicastAddresses(openthread_get_default_instance());
 	     address; address = address->mNext) {
 
+		{
+			char buf[NET_IPV6_ADDR_LEN];
+			net_addr_ntop(NET_AF_INET6,
+				(struct net_in6_addr *)(&address->mAddress),
+				buf, sizeof(buf));
+			printk("ot2z: iter %s rloc=%d aloc=%d origin=%d\n",
+			       buf, address->mRloc,
+			       is_anycast_locator(address),
+			       address->mAddressOrigin);
+		}
+
 		if (address->mRloc || is_anycast_locator(address)) {
 			continue;
 		}
@@ -150,8 +161,21 @@ void add_ipv6_addr_to_zephyr(struct openthread_context *context)
 		}
 
 		if (if_addr == NULL) {
+			char buf[NET_IPV6_ADDR_LEN];
+			net_addr_ntop(NET_AF_INET6,
+				(struct net_in6_addr *)(&address->mAddress),
+				buf, sizeof(buf));
+			printk("ot2z: ADD FAIL %s (origin=%d)\n", buf,
+			       address->mAddressOrigin);
 			NET_ERR("Cannot add OpenThread unicast address");
 			continue;
+		} else {
+			char buf[NET_IPV6_ADDR_LEN];
+			net_addr_ntop(NET_AF_INET6,
+				(struct net_in6_addr *)(&address->mAddress),
+				buf, sizeof(buf));
+			printk("ot2z: ADDED %s origin=%d\n", buf,
+			       address->mAddressOrigin);
 		}
 
 		if_addr->is_mesh_local = is_mesh_local(
