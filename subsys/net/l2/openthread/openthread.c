@@ -169,20 +169,6 @@ static void ot_receive_handler(otMessage *message, void *context)
 	struct net_pkt *pkt;
 	struct net_buf *pkt_buf;
 
-	/* [diag] hook — print every inbound packet from OT.  Dst port is
-	 * at offset 40+2 (IPv6 header 40 + UDP src port 2). */
-	uint8_t hdr[48];
-	uint16_t sniff = otMessageRead(message, 0, hdr, sizeof(hdr));
-	if (sniff >= 44 && hdr[6] == 17 /* next_hdr = UDP */) {
-		uint16_t sport = ((uint16_t)hdr[40] << 8) | hdr[41];
-		uint16_t dport = ((uint16_t)hdr[42] << 8) | hdr[43];
-		printk("otRX: udp %u->%u len=%u\n", sport, dport, msg_len);
-	} else if (sniff >= 40) {
-		printk("otRX: nh=%u len=%u\n", hdr[6], msg_len);
-	} else {
-		printk("otRX: short %u\n", msg_len);
-	}
-
 	pkt = net_pkt_rx_alloc_with_buffer(ot_context->iface, otMessageGetLength(message),
 					   NET_AF_UNSPEC, 0, K_NO_WAIT);
 	if (!pkt) {
