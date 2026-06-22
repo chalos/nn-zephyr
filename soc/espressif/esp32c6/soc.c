@@ -12,6 +12,7 @@
 #include <esp_timer.h>
 #include <efuse_virtual.h>
 #include <esp_rom_serial_output.h>
+#include <esp_rom_sys.h>
 #include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/kernel_structs.h>
 #include <zephyr/arch/common/init.h>
@@ -55,5 +56,18 @@ int IRAM_ATTR arch_printk_char_out(int c)
 
 void sys_arch_reboot(int type)
 {
-	esp_restart();
+	/* Use digital-core reset (RESET_REASON_CORE_SW, 0x03) so the cache /
+	 * MMU / MSPI controller don't carry the running app's state into ROM
+	 * stage-1's load of MCUboot.bin on the next boot.
+	 *
+	 * The default esp_restart() path ends in esp_rom_software_reset_cpu(0)
+	 * which only resets the CPU core (RESET_REASON_CPU0_SW, 0x0C) — the
+	 * cache/MMU mapping survives, and ROM stage-1 ends up reading the
+	 * MCUboot.bin image through whatever flash mapping the app left behind.
+	 * On `mesh ota apply` that gives the silent-after-ROM-banner hang
+	 * which previously required an operator cold-cycle to recover.
+	 *
+	 * See feedback_mcuboot_warm_reset_swap_hang.md.
+	 */
+	esp_rom_software_reset_system();
 }
