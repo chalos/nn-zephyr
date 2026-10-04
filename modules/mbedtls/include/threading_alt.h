@@ -42,11 +42,15 @@
 #define MBEDTLS_THREADING_ZEPHYR_CONDVAR_SIZE 32
 
 typedef struct {
-	alignas(void *) unsigned char opaque[MBEDTLS_THREADING_ZEPHYR_MUTEX_SIZE];
+	/* attribute form, not alignas: this header is included from C99
+	 * translation units (tf-psa-crypto) where alignas is not a keyword */
+	unsigned char opaque[MBEDTLS_THREADING_ZEPHYR_MUTEX_SIZE]
+		__attribute__((aligned(__alignof__(void *))));
 } mbedtls_platform_mutex_t;
 
 typedef struct {
-	alignas(void *) unsigned char opaque[MBEDTLS_THREADING_ZEPHYR_CONDVAR_SIZE];
+	unsigned char opaque[MBEDTLS_THREADING_ZEPHYR_CONDVAR_SIZE]
+		__attribute__((aligned(__alignof__(void *))));
 } mbedtls_platform_condition_variable_t;
 
 #endif /* THREADING_ALT_H_ */
